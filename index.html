@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#01257d">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="Oficina">
+<title>Oficina</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="topo">
+  <button id="voltar" type="button" aria-label="Voltar" hidden>
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <h1 id="titulo">Oficina</h1>
+</header>
+<p id="aviso" role="status" aria-live="polite" hidden></p>
+
+<main>
+  <section id="tela-entrar" hidden>
+    <form id="form-entrar" novalidate>
+      <label>Link da planilha
+        <input name="link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec">
+      </label>
+      <label>Senha
+        <input name="senha" type="password" autocomplete="current-password">
+      </label>
+      <p class="erro" role="alert"></p>
+      <button class="principal">Entrar</button>
+    </form>
+  </section>
+
+  <section id="tela-inicio" hidden>
+    <button type="button" class="opcao" data-ir="preco"><strong>Adicionar serviço</strong><span>Guardar o preço de um serviço</span></button>
+    <button type="button" class="opcao" data-ir="orcamento"><strong>Montar orçamento</strong><span>Gerar o PDF para o cliente</span></button>
+    <button type="button" class="opcao" data-ir="finalizado"><strong>Serviço finalizado</strong><span>Guardar no histórico</span></button>
+    <p id="problemas" class="nota" hidden></p>
+  </section>
+
+  <section id="tela-preco" hidden>
+    <form id="form-preco" novalidate>
+      <label>Carro com motor
+        <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro">
+      </label>
+      <div class="dupla">
+        <label>Ano <input name="anoDe" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2004"></label>
+        <label>Até o ano (opcional) <input name="anoAte" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2010"></label>
+      </div>
+      <label>Serviço
+        <input name="servico" autocomplete="off" placeholder="Troca da correia dentada" data-sugere="servico">
+      </label>
+      <label>Mão de obra (R$)
+        <input name="valor" inputmode="decimal" autocomplete="off" placeholder="0,00" data-dinheiro>
+      </label>
+      <label>Observação (opcional)
+        <textarea name="obs" rows="2"></textarea>
+      </label>
+      <div id="repetido" class="quadro" hidden></div>
+      <p class="erro" role="alert"></p>
+      <button class="principal">Adicionar serviço</button>
+    </form>
+  </section>
+
+  <section id="tela-orcamento" hidden>
+    <form id="form-orcamento" novalidate>
+      <label>Cliente <input name="cliente" autocomplete="off"></label>
+      <div class="dupla">
+        <label>Telefone <input name="telefone" type="tel" autocomplete="off" data-telefone></label>
+        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" maxlength="8" class="maiuscula"></label>
+      </div>
+      <div class="dupla larga">
+        <label>Carro com motor <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro"></label>
+        <label>Ano <input name="ano" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2008"></label>
+      </div>
+      <h2>Serviços</h2>
+      <div id="itens"></div>
+      <button type="button" id="mais-item" class="secundario">Adicionar outro serviço</button>
+      <p class="total"><span>Total da mão de obra</span><strong id="total-orcamento"></strong></p>
+      <p class="erro" role="alert"></p>
+      <button class="principal">Gerar orçamento</button>
+    </form>
+  </section>
+
+  <section id="tela-pronto" hidden>
+    <div id="resumo"></div>
+    <button type="button" id="enviar-pdf" class="principal">Enviar PDF</button>
+    <p class="nota">Toque em Enviar PDF e escolha o WhatsApp e o cliente.</p>
+    <button type="button" id="baixar-pdf" class="secundario">Baixar PDF</button>
+    <button type="button" class="secundario" data-ir="inicio">Voltar ao início</button>
+  </section>
+
+  <section id="tela-finalizado" hidden>
+    <form id="form-finalizado" novalidate>
+      <label id="campo-orcamento">Preencher com um orçamento (opcional)
+        <select name="orcamento"></select>
+      </label>
+      <label>Data de finalização <input name="data" type="date"></label>
+      <label>Cliente <input name="cliente" autocomplete="off"></label>
+      <div class="dupla">
+        <label>Telefone <input name="telefone" type="tel" autocomplete="off" data-telefone></label>
+        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" maxlength="8" class="maiuscula"></label>
+      </div>
+      <div class="dupla larga">
+        <label>Carro com motor <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro"></label>
+        <label>Ano (opcional) <input name="ano" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      </div>
+      <label>Serviço feito <textarea name="servico" rows="2"></textarea></label>
+      <div class="dupla">
+        <label>Mão de obra (R$) <input name="maoDeObra" inputmode="decimal" autocomplete="off" placeholder="0,00" data-dinheiro></label>
+        <label>Peças (R$) <input name="pecas" inputmode="decimal" autocomplete="off" placeholder="0,00" data-dinheiro></label>
+      </div>
+      <p class="total"><span>Valor total</span><strong id="total-finalizado"></strong></p>
+      <p class="erro" role="alert"></p>
+      <button class="principal">Salvar no histórico</button>
+    </form>
+  </section>
+</main>
+<script src="jspdf.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
