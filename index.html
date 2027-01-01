@@ -136,6 +136,27 @@
     <div id="tabela" tabindex="0" role="region" aria-label="Dados da planilha" hidden></div>
     <button type="button" id="mostrar-mais" class="secundario" hidden>Mostrar mais linhas</button>
   </section>
+
+  <dialog id="janela-editar" aria-labelledby="editar-titulo">
+    <form id="form-editar" novalidate>
+      <h2 id="editar-titulo"></h2>
+      <p id="editar-linha" class="nota"></p>
+      <div id="editar-campo"></div>
+      <p class="erro" role="alert"></p>
+      <button class="principal">Salvar</button>
+      <button type="button" class="secundario" data-fechar>Cancelar</button>
+    </form>
+  </dialog>
+
+  <dialog id="janela-apagar" aria-labelledby="apagar-titulo">
+    <form id="form-apagar" novalidate>
+      <h2 id="apagar-titulo">Tem certeza que gostaria de deletar esta linha?</h2>
+      <dl id="apagar-linha"></dl>
+      <p class="erro" role="alert"></p>
+      <button class="principal perigo">Sim, deletar</button>
+      <button type="button" class="secundario" data-fechar>Não</button>
+    </form>
+  </dialog>
 </main>
 <script src="jspdf.min.js" defer></script>
 <script src="titulo.js" defer></script>

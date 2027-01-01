@@ -81,3 +81,17 @@ label.marcar { display: flex; align-items: center; gap: 10px; font-weight: 400; 
 #tabela td:first-child { background: var(--papel); font-weight: 600; }
 #tabela th:first-child { z-index: 2; white-space: normal; }
 .nota:empty { display: none; }
+#tabela .celula { display: block; width: calc(100% + 24px); min-height: 44px; margin: -10px -12px; padding: 10px 12px; border: 0; background: none; text-align: inherit; font-weight: inherit; white-space: inherit; overflow-wrap: inherit; }
+#tabela .celula:active { background: var(--claro); }
+#tabela .apagar { position: sticky; right: 0; width: 48px; min-width: 48px; padding: 0; border-left: 1px solid var(--linha); background: var(--papel); vertical-align: middle; }
+#tabela th.apagar { z-index: 2; background: var(--marca); }
+#tabela .apagar button { display: grid; place-items: center; width: 48px; height: 44px; padding: 0; border: 0; background: none; color: var(--erro); }
+dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: 16px auto auto; padding: 20px; border: 0; border-radius: 14px; background: var(--fundo); color: var(--tinta); overflow-y: auto; }
+dialog::backdrop { background: rgb(1 20 70 / .55); }
+dialog h2 { margin: 0; }
+.principal.perigo { border-color: var(--erro); background: var(--erro); color: #fff; }
+#apagar-linha { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; padding: 14px; border-radius: 10px; background: var(--papel); font-size: 16px; }
+#apagar-linha dt { color: var(--suave); }
+#apagar-linha dd { margin: 0; overflow-wrap: anywhere; }
+#tabela td.apagar { max-width: none; box-shadow: 4px 0 0 var(--papel); }
+#tabela th.apagar { box-shadow: 4px 0 0 var(--marca); }

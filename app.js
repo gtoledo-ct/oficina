@@ -149,6 +149,7 @@ function abrir(tela) {
   $('#voltar').hidden = tela === 'entrar' || tela === 'inicio';
   avisar('');
   $$('.erro').forEach((e) => { e.textContent = ''; });
+  $$('dialog[open]').forEach((d) => d.close());
   window.scrollTo(0, 0);
   if (tela === 'entrar') $('#form-entrar').link.value = localStorage.getItem('link') || '';
   if (tela === 'finalizado') listarOrcamentos();
@@ -880,6 +881,11 @@ let consulta = [];
 let abaAberta = '';
 let linhasVisiveis = LINHAS_POR_VEZ;
 
+// "numero" é a linha na planilha. Sem ele, o código da planilha é antigo e não aceita edição.
+function prepararLinha(celulas, numero, calculadas) {
+  return { celulas, numero, calculadas: calculadas || [], texto: normalizar(celulas.join(' ')), junto: celulas.map(chaveCarro).join(' ') };
+}
+
 async function carregarConsulta() {
   if (!consulta.length) $('#consulta-nota').textContent = 'Carregando a planilha…';
   try {
@@ -887,15 +893,15 @@ async function carregarConsulta() {
     consulta = abas.map((a) => ({
       nome: a.nome,
       colunas: a.colunas,
+      tipos: a.tipos || [],
+      podeApagar: a.podeApagar && Boolean(a.numeros),
       // No histórico e nos orçamentos, o mais recente vem primeiro.
-      linhas: (['historico', 'orcamentos'].includes(normalizar(a.nome)) ? a.linhas.slice().reverse() : a.linhas)
-        .map((celulas) => {
-          const texto = normalizar(celulas.join(' '));
-          return { celulas, texto, junto: celulas.map(chaveCarro).join(' ') };
-        })
+      linhas: (['historico', 'orcamentos'].includes(normalizar(a.nome)) ? (l) => l.reverse() : (l) => l)(
+        a.linhas.map((celulas, i) => prepararLinha(celulas, a.numeros && a.numeros[i], a.calculadas && a.calculadas[i])))
     }));
     if (!consulta.some((a) => a.nome === abaAberta)) abaAberta = consulta.length ? consulta[0].nome : '';
     mostrarConsulta();
+    if (abas.some((a) => !a.numeros)) avisar('Falta atualizar o código na Planilha Google para editar e deletar por aqui.', true);
   } catch (e) {
     if (e.codigo === 'sessao') return;
     if (!consulta.length) $('#consulta-nota').textContent = '';
@@ -950,10 +956,144 @@ function mostrarConsulta() {
     textContent: texto,
     className: [colunaNumerica[i] && i > 0 ? 'numero' : '', texto.length <= 16 ? 'curto' : ''].join(' ').trim()
   });
-  $('#tabela').replaceChildren(criar('table', {},
-    criar('thead', {}, criar('tr', {}, ...aba.colunas.map((c, i) => celula('th', c, i)))),
-    criar('tbody', {}, ...linhas.map((l) => criar('tr', {}, ...l.celulas.map((c, i) => celula('td', c, i)))))));
+  const celulaEditavel = (l, texto, i) => {
+    const td = celula('td', texto, i);
+    if (!l.numero) return td;
+    const botao = criar('button', { type: 'button', className: 'celula', textContent: texto });
+    botao.setAttribute('aria-label', `${aba.colunas[i]}: ${texto || 'vazio'}. Editar`);
+    botao.addEventListener('click', () => abrirEdicao(aba, l, i));
+    td.replaceChildren(botao);
+    return td;
+  };
+  const celulaApagar = (l) => {
+    const botao = criar('button', { type: 'button' });
+    botao.setAttribute('aria-label', `Deletar a linha ${l.celulas.filter(Boolean).slice(0, 3).join(', ')}`);
+    botao.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>';
+    botao.addEventListener('click', () => abrirExclusao(aba, l));
+    return criar('td', { className: 'apagar' }, botao);
+  };
+  const tabela = $('#tabela');
+  const posicao = [tabela.scrollLeft, tabela.scrollTop];
+  tabela.replaceChildren(criar('table', {},
+    criar('thead', {}, criar('tr', {}, ...aba.colunas.map((c, i) => celula('th', c, i)),
+      ...(aba.podeApagar ? [criar('th', { className: 'apagar', ariaLabel: 'Deletar' })] : []))),
+    criar('tbody', {}, ...linhas.map((l) => criar('tr', {}, ...l.celulas.map((c, i) => celulaEditavel(l, c, i)),
+      ...(aba.podeApagar ? [celulaApagar(l)] : []))))));
+  tabela.scrollTo(...posicao);
 }
+
+/* ---------- Editar e deletar pela consulta ---------- */
+
+let emEdicao = null;
+
+// A planilha confere o conteúdo da linha antes de mexer, para nunca alterar a linha errada.
+const identificar = ({ aba, linha }) => ({ aba: aba.nome, colunas: aba.colunas, numero: linha.numero, antes: linha.celulas });
+
+function abrirJanela(janela) {
+  // Cada janela aberta é um pedido novo. Tentar de novo na mesma janela repete o mesmo pedido.
+  localStorage.removeItem('pedido-consulta');
+  $('.erro', janela).textContent = '';
+  janela.showModal();
+}
+
+function campoDeEdicao(tipo, texto) {
+  if (tipo === 'situacao') {
+    const lista = criar('select', {}, ...['Aberto', 'Finalizado'].map((v) => criar('option', { value: v, textContent: v })));
+    lista.value = texto || 'Aberto';
+    return lista;
+  }
+  if (tipo === 'data') return criar('input', { type: 'date', value: /^\d{2}\/\d{2}\/\d{4}$/.test(texto) ? texto.split('/').reverse().join('-') : '' });
+  if (tipo === 'texto') return criar('textarea', { rows: 3, value: texto });
+  const campo = criar('input', { autocomplete: 'off', value: texto });
+  if (tipo === 'dinheiro') {
+    const valor = lerDinheiro(texto);
+    Object.assign(campo, { inputMode: 'decimal', placeholder: '0,00', value: valor === null ? '' : mostrarDinheiro(valor) });
+    ligarDinheiro(campo);
+  } else if (tipo === 'ano') {
+    Object.assign(campo, { inputMode: 'numeric', placeholder: '2008' });
+    limitar(campo, aceitarAno);
+  } else if (tipo === 'telefone') {
+    Object.assign(campo, { type: 'tel', placeholder: '(11) 98765-4321' });
+    limitar(campo, aceitarTelefone);
+  } else if (tipo === 'placa') {
+    Object.assign(campo, { autocapitalize: 'characters', spellcheck: false, placeholder: 'ABC1D23', className: 'maiuscula' });
+    limitar(campo, aceitarPlaca);
+  }
+  return campo;
+}
+
+function abrirEdicao(aba, linha, coluna) {
+  const tipo = aba.tipos[coluna];
+  if (linha.calculadas.includes(coluna)) { avisar(`${aba.colunas[coluna]} é calculado sozinho. Mude os outros valores da linha.`); return; }
+  if (tipo === 'travada') { avisar(`${aba.colunas[coluna]} não pode ser mudado.`); return; }
+  avisar('');
+  const campo = campoDeEdicao(tipo, linha.celulas[coluna]);
+  campo.setAttribute('aria-labelledby', 'editar-titulo');
+  emEdicao = { aba, linha, coluna, campo, inicial: campo.value };
+  $('#editar-titulo').textContent = aba.colunas[coluna];
+  $('#editar-linha').textContent = linha.celulas.filter((c, i) => c && i !== coluna).slice(0, 4).join(', ');
+  $('#editar-campo').replaceChildren(campo);
+  abrirJanela($('#janela-editar'));
+  campo.focus();
+}
+
+function abrirExclusao(aba, linha) {
+  avisar('');
+  emEdicao = { aba, linha };
+  $('#apagar-linha').replaceChildren(...linha.celulas.flatMap((c, i) => (c
+    ? [criar('dt', { textContent: aba.colunas[i] }), criar('dd', { textContent: c })] : [])));
+  abrirJanela($('#janela-apagar'));
+}
+
+async function enviarMudanca(form, acao, conteudo) {
+  const janela = form.closest('dialog');
+  try {
+    const r = await salvar(form, 'consulta', acao, conteudo);
+    janela.close();
+    return r;
+  } catch (erro) {
+    if (erro.codigo === 'sessao') return null;
+    if (erro.codigo === 'mudou') {
+      janela.close();
+      await carregarConsulta();
+      avisar('Esta linha tinha mudado na planilha, então nada foi alterado. A lista já está atualizada. Confira e tente de novo.', true);
+    } else {
+      mostrarErro(form, erro.codigo === 'internet'
+        ? 'Não foi possível salvar. Você precisa estar conectado à internet.' : erro.message);
+    }
+    return null;
+  }
+}
+
+$('#form-editar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { aba, linha, coluna, campo, inicial } = emEdicao;
+  if (campo.value === inicial) { $('#janela-editar').close(); return; }
+  const r = await enviarMudanca(e.target, 'editarCelula', { ...identificar(emEdicao), coluna, valor: campo.value.trim() });
+  if (!r) return;
+  Object.assign(linha, prepararLinha(r.celulas, r.numero, r.calculadas));
+  mostrarConsulta();
+  avisar(`${aba.colunas[coluna]} atualizado.`);
+  carregarConsulta();
+});
+
+$('#form-apagar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { aba, linha } = emEdicao;
+  const r = await enviarMudanca(e.target, 'apagarLinha', identificar(emEdicao));
+  if (!r) return;
+  const original = consulta.find((a) => a.nome === aba.nome);
+  original.linhas = original.linhas.filter((l) => l !== linha);
+  mostrarConsulta();
+  avisar('Linha deletada.');
+  carregarConsulta();
+});
+
+$$('[data-fechar]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+$$('dialog').forEach((d) => d.addEventListener('cancel', (e) => {
+  // Enquanto salva, a janela fica aberta para mostrar o resultado.
+  if ($('.principal', d).disabled) e.preventDefault();
+}));
 
 $('#form-busca').addEventListener('input', () => {
   linhasVisiveis = LINHAS_POR_VEZ;

@@ -1,6 +1,6 @@
 // Guarda as telas do app no celular, para ele abrir mesmo sem internet.
 // Mude a versão sempre que algum arquivo do app mudar.
-const VERSAO = 'oficina-4';
+const VERSAO = 'oficina-5';
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'titulo.js', 'jspdf.min.js', 'manifest.webmanifest',
   'icone-180.png', 'icone-192.png', 'icone-512.png'];
 
