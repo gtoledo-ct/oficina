@@ -40,6 +40,7 @@
     <button type="button" class="opcao" data-ir="preco"><strong>Adicionar serviço</strong><span>Guardar o preço de um serviço</span></button>
     <button type="button" class="opcao" data-ir="orcamento"><strong>Montar orçamento</strong><span>Gerar o PDF para o cliente</span></button>
     <button type="button" class="opcao" data-ir="finalizado"><strong>Serviço finalizado</strong><span>Guardar no histórico</span></button>
+    <button type="button" class="opcao" data-ir="consulta"><strong><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Consultar planilha</strong><span>Ver as abas e buscar</span></button>
     <p id="problemas" class="nota" hidden></p>
   </section>
 
@@ -49,8 +50,8 @@
         <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro">
       </label>
       <div class="dupla">
-        <label>Ano <input name="anoDe" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2004"></label>
-        <label>Até o ano (opcional) <input name="anoAte" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2010"></label>
+        <label>Ano <input name="anoDe" inputmode="numeric" data-ano autocomplete="off" placeholder="2004"></label>
+        <label>Até o ano (opcional) <input name="anoAte" inputmode="numeric" data-ano autocomplete="off" placeholder="2010"></label>
       </div>
       <label>Serviço
         <input name="servico" autocomplete="off" placeholder="Troca da correia dentada" data-sugere="servico">
@@ -69,19 +70,22 @@
 
   <section id="tela-orcamento" hidden>
     <form id="form-orcamento" novalidate>
-      <label>Cliente <input name="cliente" autocomplete="off"></label>
-      <div class="dupla">
-        <label>Telefone <input name="telefone" type="tel" autocomplete="off" data-telefone></label>
-        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" maxlength="8" class="maiuscula"></label>
+      <label>Cliente <input name="cliente" autocomplete="off" placeholder="Nome do cliente"></label>
+      <div class="dupla contato">
+        <label>Telefone <input name="telefone" type="tel" autocomplete="off" placeholder="(11) 98765-4321" data-telefone></label>
+        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC1D23" class="maiuscula" data-placa></label>
       </div>
       <div class="dupla larga">
         <label>Carro com motor <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro"></label>
-        <label>Ano <input name="ano" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="2008"></label>
+        <label>Ano <input name="ano" inputmode="numeric" data-ano autocomplete="off" placeholder="2008"></label>
       </div>
       <h2>Serviços</h2>
       <div id="itens"></div>
       <button type="button" id="mais-item" class="secundario">Adicionar outro serviço</button>
-      <p class="total"><span>Total da mão de obra</span><strong id="total-orcamento"></strong></p>
+      <h2>Peças (opcional)</h2>
+      <div id="pecas"></div>
+      <button type="button" id="mais-peca" class="secundario">Adicionar outra peça</button>
+      <p class="total"><span>Total</span><strong id="total-orcamento"></strong></p>
       <p class="erro" role="alert"></p>
       <button class="principal">Gerar orçamento</button>
     </form>
@@ -97,20 +101,21 @@
 
   <section id="tela-finalizado" hidden>
     <form id="form-finalizado" novalidate>
-      <label id="campo-orcamento">Preencher com um orçamento (opcional)
-        <select name="orcamento"></select>
-      </label>
+      <input name="orcamento" type="hidden">
+      <button type="button" id="puxar-orcamento" class="secundario" aria-expanded="false" hidden>Puxar de um orçamento (opcional)</button>
+      <div id="lista-orcamentos" class="escolhas rolavel" hidden></div>
+      <p id="orcamento-usado" class="nota"></p>
       <label>Data de finalização <input name="data" type="date"></label>
-      <label>Cliente <input name="cliente" autocomplete="off"></label>
-      <div class="dupla">
-        <label>Telefone <input name="telefone" type="tel" autocomplete="off" data-telefone></label>
-        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" maxlength="8" class="maiuscula"></label>
+      <label>Cliente <input name="cliente" autocomplete="off" placeholder="Nome do cliente"></label>
+      <div class="dupla contato">
+        <label>Telefone <input name="telefone" type="tel" autocomplete="off" placeholder="(11) 98765-4321" data-telefone></label>
+        <label>Placa <input name="placa" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC1D23" class="maiuscula" data-placa></label>
       </div>
       <div class="dupla larga">
         <label>Carro com motor <input name="carro" autocomplete="off" placeholder="Fox 1.0" data-sugere="carro"></label>
-        <label>Ano (opcional) <input name="ano" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+        <label>Ano (opcional) <input name="ano" inputmode="numeric" data-ano autocomplete="off" placeholder="2008"></label>
       </div>
-      <label>Serviço feito <textarea name="servico" rows="2"></textarea></label>
+      <label>Serviço feito <textarea name="servico" rows="2" placeholder="Digite o serviço"></textarea></label>
       <div class="dupla">
         <label>Mão de obra (R$) <input name="maoDeObra" inputmode="decimal" autocomplete="off" placeholder="0,00" data-dinheiro></label>
         <label>Peças (R$) <input name="pecas" inputmode="decimal" autocomplete="off" placeholder="0,00" data-dinheiro></label>
@@ -120,8 +125,20 @@
       <button class="principal">Salvar no histórico</button>
     </form>
   </section>
+
+  <section id="tela-consulta" hidden>
+    <form id="form-busca" role="search">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <input name="busca" type="search" enterkeyhint="search" autocomplete="off" placeholder="Carro, cliente, placa…" aria-label="Buscar na planilha">
+    </form>
+    <div id="abas" role="group" aria-label="Abas da planilha"></div>
+    <p id="consulta-nota" class="nota" role="status"></p>
+    <div id="tabela" tabindex="0" role="region" aria-label="Dados da planilha" hidden></div>
+    <button type="button" id="mostrar-mais" class="secundario" hidden>Mostrar mais linhas</button>
+  </section>
 </main>
 <script src="jspdf.min.js" defer></script>
+<script src="titulo.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

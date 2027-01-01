@@ -5,7 +5,7 @@ const $$ = (seletor, raiz = document) => [...raiz.querySelectorAll(seletor)];
 
 const TITULOS = {
   entrar: 'Entrar', inicio: 'Oficina', preco: 'Adicionar serviço', orcamento: 'Montar orçamento',
-  pronto: 'Orçamento pronto', finalizado: 'Serviço finalizado'
+  pronto: 'Orçamento pronto', finalizado: 'Serviço finalizado', consulta: 'Consultar planilha'
 };
 const SEM_INTERNET = 'Não foi possível adicionar. Você precisa estar conectado à internet.';
 
@@ -13,6 +13,7 @@ let base = { precos: [], orcamentos: [], oficina: {}, linhasComProblema: [] };
 let baseCarregada = false;
 let telaAtual = '';
 let pdfPronto = null;
+let versaoNova = false;
 
 /* ---------- Texto, dinheiro e datas ---------- */
 
@@ -52,11 +53,11 @@ function textoAnos(p) {
 }
 
 function formatarTelefone(texto) {
-  let n = texto.replace(/\D/g, '');
-  if (n.length > 11 && n.startsWith('55')) n = n.slice(2);
-  if (n.length === 11) return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
-  if (n.length === 10) return `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}`;
-  return texto.trim();
+  const n = texto.replace(/\D/g, '').replace(/^0+/, '').slice(0, 11);
+  if (!n) return '';
+  if (n.length <= 2) return `(${n}`;
+  const corte = n.length === 11 ? 7 : 6;
+  return `(${n.slice(0, 2)}) ${n.slice(2, corte)}${n.length > corte ? `-${n.slice(corte)}` : ''}`;
 }
 
 // As três funções abaixo seguem as mesmas regras do código da planilha.
@@ -151,6 +152,7 @@ function abrir(tela) {
   window.scrollTo(0, 0);
   if (tela === 'entrar') $('#form-entrar').link.value = localStorage.getItem('link') || '';
   if (tela === 'finalizado') listarOrcamentos();
+  if (tela === 'inicio' && versaoNova) location.reload();
 }
 
 // O botão Voltar do Android volta para o início em vez de fechar o app.
@@ -163,7 +165,8 @@ function ir(tela) {
   if (history.state && history.state.tela) history.replaceState({ tela }, '');
   else history.pushState({ tela }, '');
   abrir(tela);
-  if (tela !== 'pronto') atualizarBase();
+  if (tela === 'consulta') carregarConsulta();
+  else if (tela !== 'pronto') atualizarBase();
 }
 
 window.addEventListener('popstate', () => abrir('inicio'));
@@ -231,6 +234,7 @@ const valorPositivo = (v) => lerDinheiro(v) > 0;
 
 // Mensagens antigas somem quando a pessoa volta a mexer no formulário.
 $$('main form').forEach((form) => {
+  if (!$('.erro', form)) return;
   form.addEventListener('submit', () => avisar(''), true);
   form.addEventListener('input', () => { avisar(''); mostrarErro(form, ''); }, true);
 });
@@ -279,6 +283,7 @@ const sugestoes = {
 };
 
 function ligarDinheiro(campo) {
+  limitar(campo, aceitarDinheiro);
   campo.addEventListener('blur', () => {
     const v = lerDinheiro(campo.value);
     if (v !== null) campo.value = mostrarDinheiro(v);
@@ -287,7 +292,64 @@ function ligarDinheiro(campo) {
 
 $$('[data-sugere]').forEach((c) => ligarSugestoes(c, sugestoes[c.dataset.sugere]));
 $$('[data-dinheiro]').forEach(ligarDinheiro);
-$$('[data-telefone]').forEach((c) => c.addEventListener('blur', () => { c.value = formatarTelefone(c.value); }));
+
+// Limita a digitação ao formato do campo. "aceitar" recebe o texto novo e o anterior e devolve o que fica.
+function limitar(campo, aceitar) {
+  let anterior = campo.value;
+  campo.addEventListener('focus', () => { anterior = campo.value; });
+  campo.addEventListener('input', () => {
+    const digitado = campo.value;
+    const final = aceitar(digitado, anterior);
+    if (final !== digitado) {
+      // Mantém o cursor depois do mesmo número de letras e números.
+      const contar = (t) => t.replace(/[^a-z0-9]/gi, '').length;
+      const antes = contar(digitado.slice(0, campo.selectionStart));
+      campo.value = final;
+      let posicao = 0;
+      while (posicao < final.length && contar(final.slice(0, posicao)) < antes) posicao++;
+      if (final === anterior) posicao = Math.max(0, posicao - Math.max(0, contar(digitado) - contar(final)));
+      if (antes === contar(digitado)) posicao = final.length;
+      campo.setSelectionRange(posicao, posicao);
+    }
+    anterior = campo.value;
+  }, true);
+}
+
+function aceitarTelefone(novo, anterior) {
+  let n = novo.replace(/\D/g, '');
+  const antes = anterior.replace(/\D/g, '');
+  // Número colado com o código do Brasil. Digitando, 55 pode ser o DDD.
+  if (n.length > 11 && antes.length < 10 && n.startsWith('55')) n = n.slice(2);
+  // Com o telefone completo, um número a mais no meio não empurra os outros.
+  if (n.length > 11 && antes.length === 11) return anterior;
+  return formatarTelefone(n);
+}
+
+const PLACA = [/[A-Z]/, /[A-Z]/, /[A-Z]/, /\d/, /[A-Z0-9]/, /\d/, /\d/];
+const comecoDePlaca = (t) => t.length <= 7 && [...t.toUpperCase()].every((letra, i) => PLACA[i].test(letra));
+
+function aceitarPlaca(novo, anterior) {
+  const limpo = novo.replace(/[^a-z0-9]/gi, '');
+  if (comecoDePlaca(limpo)) return limpo;
+  // Ao corrigir uma letra no meio, a placa fica fora do formato por um instante.
+  if (limpo.length <= 7 && (limpo.length < anterior.length || !comecoDePlaca(anterior))) return limpo;
+  return anterior;
+}
+
+const aceitarAno = (novo, anterior) => {
+  const n = novo.replace(/\D/g, '');
+  return n.length > 4 ? (anterior.length === 4 ? anterior : n.slice(0, 4)) : n;
+};
+
+function aceitarDinheiro(novo, anterior) {
+  const limpo = novo.replace(/[^\d.,]/g, '');
+  const inteiros = limpo.split(',')[0].replace(/\./g, '').length;
+  return /^[\d.]*(,\d{0,2})?$/.test(limpo) && inteiros <= 7 ? limpo : anterior;
+}
+
+$$('[data-telefone]').forEach((c) => limitar(c, aceitarTelefone));
+$$('[data-placa]').forEach((c) => limitar(c, aceitarPlaca));
+$$('[data-ano]').forEach((c) => limitar(c, aceitarAno));
 
 /* ---------- Entrar ---------- */
 
@@ -397,6 +459,7 @@ formPreco.obs.addEventListener('input', (e) => { e.stopPropagation(); rascunhos.
 
 const formOrc = $('#form-orcamento');
 let itens = [];
+let pecas = [];
 
 const carroEAno = () => ({ carro: formOrc.carro.value.trim(), ano: anoValido(formOrc.ano.value.trim()) });
 
@@ -490,24 +553,52 @@ function novoItem(inicio = {}) {
 }
 
 function mostrarRemover() {
-  itens.forEach((i) => { $('.remover', i.el).hidden = itens.length === 1; });
+  [itens, pecas].forEach((lista) => lista.forEach((i) => { $('.remover', i.el).hidden = lista.length === 1; }));
+}
+
+function novaPeca(inicio = {}) {
+  const nome = criar('input', { autocomplete: 'off', placeholder: 'Correia dentada', value: inicio.nome || '' });
+  const valor = criar('input', { inputMode: 'decimal', autocomplete: 'off', placeholder: '0,00', value: inicio.valor || '' });
+  const remover = criar('button', { type: 'button', className: 'remover', textContent: 'Remover peça' });
+  const peca = {
+    campos: { nome, valor },
+    el: criar('div', { className: 'item' }, criar('label', {}, 'Peça', nome), criar('label', {}, 'Valor da peça (R$)', valor), remover),
+    vazia: () => !nome.value.trim() && !valor.value.trim(),
+    dados: () => ({ nome: nome.value.trim(), valor: lerDinheiro(valor.value) }),
+    rascunho: () => ({ nome: nome.value, valor: valor.value })
+  };
+  ligarDinheiro(valor);
+  remover.addEventListener('click', () => {
+    pecas = pecas.filter((p) => p !== peca);
+    peca.el.remove();
+    if (!pecas.length) novaPeca();
+    mostrarRemover();
+    mudouOrcamento();
+  });
+  pecas.push(peca);
+  $('#pecas').append(peca.el);
+  mostrarRemover();
+  return peca;
 }
 
 function somarOrcamento() {
-  $('#total-orcamento').textContent = reais(somar(itens.map((i) => i.dados().valor || 0)));
+  $('#total-orcamento').textContent = reais(somar([...itens, ...pecas].map((i) => i.dados().valor || 0)));
 }
 
 function mudouOrcamento() {
   somarOrcamento();
-  rascunhos.gravar('orcamento', { campos: lerCampos(formOrc), itens: itens.map((i) => i.rascunho()) });
+  rascunhos.gravar('orcamento', { campos: lerCampos(formOrc), itens: itens.map((i) => i.rascunho()), pecas: pecas.map((p) => p.rascunho()) });
 }
 
 function iniciarOrcamento(rascunho) {
   formOrc.reset();
   itens = [];
+  pecas = [];
   $('#itens').replaceChildren();
+  $('#pecas').replaceChildren();
   if (rascunho) preencher(formOrc, rascunho.campos);
-  (rascunho && rascunho.itens.length ? rascunho.itens : [{}]).forEach(novoItem);
+  (rascunho && rascunho.itens.length ? rascunho.itens : [{}]).forEach((i) => novoItem(i));
+  (rascunho && rascunho.pecas && rascunho.pecas.length ? rascunho.pecas : [{}]).forEach((p) => novaPeca(p));
   somarOrcamento();
 }
 
@@ -522,28 +613,45 @@ let carroConsultado = '';
   mudouOrcamento();
 }));
 $('#mais-item').addEventListener('click', () => novoItem().campos.servico.focus());
+$('#mais-peca').addEventListener('click', () => novaPeca().campos.nome.focus());
 
 formOrc.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = formOrc;
-  // Um serviço vazio no fim da lista é ignorado.
-  itens.filter((i) => !i.campos.servico.value.trim() && !i.campos.valor.value.trim()).forEach((i) => {
-    if (itens.length > 1) $('.remover', i.el).click();
-  });
+  // Serviços e peças em branco ficam de fora.
+  const servicosUsados = itens.filter((i) => i.campos.servico.value.trim() || i.campos.valor.value.trim());
+  const pecasUsadas = pecas.filter((p) => !p.vazia());
   const certo = conferir(f, [
     ['cliente', 'Digite o nome do cliente.', preenchido],
     ['carro', 'Digite o carro com o motor.', preenchido],
     ['ano', 'Digite o ano com 4 números.', (v) => anoValido(v) !== null]
   ]);
   if (!certo) return;
-  for (const i of itens) {
+  if (!servicosUsados.length && !pecasUsadas.length) {
+    mostrarErro(f, 'Digite pelo menos um serviço ou uma peça.', itens[0].campos.servico);
+    return;
+  }
+  for (const i of servicosUsados) {
     if (!i.dados().servico) { mostrarErro(f, 'Digite o serviço.', i.campos.servico); return; }
     if (i.pendente) { mostrarErro(f, `Escolha qual valor cobrar em "${i.dados().servico}".`); i.el.scrollIntoView({ block: 'center' }); return; }
     if (!(i.dados().valor > 0)) { mostrarErro(f, 'Digite o valor da mão de obra.', i.campos.valor); return; }
   }
+  for (const p of pecasUsadas) {
+    if (!p.dados().nome) { mostrarErro(f, 'Digite o nome da peça.', p.campos.nome); return; }
+    if (!(p.dados().valor > 0)) { mostrarErro(f, 'Digite o valor da peça.', p.campos.valor); return; }
+  }
+  if (pecasUsadas.length) {
+    // Um código antigo na planilha salvaria o orçamento sem as peças.
+    if (!base.versao) await atualizarBase();
+    if (baseCarregada && !(base.versao >= 3)) {
+      mostrarErro(f, 'Falta atualizar o código na Planilha Google para usar as peças.');
+      return;
+    }
+  }
   const conteudo = {
-    data: hoje(), cliente: f.cliente.value.trim(), telefone: formatarTelefone(f.telefone.value),
-    placa: f.placa.value.trim().toUpperCase(), ...carroEAno(), itens: itens.map((i) => i.dados())
+    data: hoje(), cliente: f.cliente.value.trim(), telefone: f.telefone.value.trim(),
+    placa: f.placa.value.trim().toUpperCase(), ...carroEAno(), itens: servicosUsados.map((i) => i.dados()),
+    pecas: pecasUsadas.map((p) => p.dados())
   };
   let r;
   try {
@@ -559,74 +667,100 @@ formOrc.addEventListener('submit', async (e) => {
 /* ---------- PDF ---------- */
 
 function mostrarPronto(o) {
-  const total = somar(o.itens.map((i) => i.valor));
+  const total = somar([...o.itens, ...o.pecas].map((i) => i.valor));
+  const linha = (nome, valor, tag = 'span') => criar('li', {}, criar(tag, { textContent: nome }), criar(tag, { textContent: reais(valor) }));
+  const lista = (titulo, linhas) => (linhas.length ? [criar('h3', { textContent: titulo }), criar('ul', {}, ...linhas)] : []);
   pdfPronto = new File([gerarPdf(o, base.oficina).output('blob')],
     `Orcamento-${o.numero}.pdf`, { type: 'application/pdf' });
   $('#resumo').replaceChildren(
     criar('p', {}, criar('strong', { textContent: `Orçamento nº ${o.numero}` })),
     criar('p', { textContent: o.cliente }),
     criar('p', { textContent: [o.carro, o.ano, o.placa].filter(Boolean).join(', ') }),
-    criar('ul', {}, ...o.itens.map((i) => criar('li', {}, criar('span', { textContent: i.servico }), criar('span', { textContent: reais(i.valor) }))),
-      criar('li', {}, criar('strong', { textContent: 'Total' }), criar('strong', { textContent: reais(total) }))));
+    ...lista('Serviços', o.itens.map((i) => linha(i.servico, i.valor))),
+    ...lista('Peças', o.pecas.map((p) => linha(p.nome, p.valor))),
+    criar('ul', {}, linha('Total', total, 'strong')));
   $('#enviar-pdf').hidden = !(navigator.canShare && navigator.canShare({ files: [pdfPronto] }));
   ir('pronto');
 }
 
-// Modelo provisório. O definitivo será combinado depois.
+// Segue o modelo do Guilherme. As medidas são em pontos, em uma folha A4 (595 x 842).
 function gerarPdf(o, oficina) {
-  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
-  const [esq, dir] = [18, 192];
-  let y = 24;
-  const escrever = (texto, x, tamanho, estilo = 'normal', opcoes) => {
-    doc.setFont('helvetica', estilo).setFontSize(tamanho).text(texto, x, y, opcoes);
-  };
+  const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+  const [LARGURA, FIM] = [doc.internal.pageSize.getWidth(), 806];
+  const [TEXTO, PRECO] = [33.9, 558.9];
+  const [FAIXA, LINHA, ENTRELINHA, TOTAL] = [29.7, 33.5, 16, 50];
+  const escrever = (texto, x, y, tamanho, estilo = 'normal', opcoes) =>
+    doc.setFont('times', estilo).setFontSize(tamanho).text(texto, x, y, opcoes);
+  const quebrar = (texto, tamanho, largura) =>
+    doc.setFont('times', 'normal').setFontSize(tamanho).splitTextToSize(texto, largura);
 
-  doc.setTextColor(1, 37, 125);
-  escrever(doc.setFontSize(20).splitTextToSize(oficina.nome || 'Oficina', 110)[0], esq, 20, 'bold');
-  escrever(`Orçamento nº ${o.numero}`, dir, 13, 'bold', { align: 'right' });
-  y += 7;
-  doc.setTextColor(70);
-  escrever(dataBrasil(o.data), dir, 10, 'normal', { align: 'right' });
-  [oficina.telefone, oficina.endereco, oficina.cnpj && `CNPJ ${oficina.cnpj}`].filter(Boolean).forEach((linha) => {
-    doc.setFontSize(10).splitTextToSize(linha, 120).forEach((l) => { escrever(l, esq, 10); y += 5; });
-  });
-  y += 4;
-  doc.setDrawColor(1, 37, 125).setLineWidth(0.6).line(esq, y, dir, y);
-  y += 10;
+  // Cabeçalho, só na primeira página.
+  doc.setFillColor(0, 32, 96).rect(0, 0, LARGURA, 70.8, 'F');
+  doc.setTextColor(255).setFillColor(255);
+  const nome = oficina.nome || 'Oficina do Magrão';
+  if (normalizar(nome) === 'oficina do magrao') desenharTitulo(doc, (LARGURA - 606.1) / 2);
+  else escrever(quebrar(nome.toUpperCase(), 24, 540)[0], LARGURA / 2, 33, 24, 'normal', { align: 'center' });
+  escrever('Orçamento', LARGURA / 2, 60.7, 20, 'normal', { align: 'center' });
+  escrever(dataBrasil(o.data), 578.8, 61.2, 16, 'normal', { align: 'right' });
 
-  doc.setTextColor(25);
-  [['Cliente', o.cliente], ['Telefone', o.telefone], ['Carro', `${o.carro}, ano ${o.ano}`], ['Placa', o.placa]]
-    .filter(([, v]) => v).forEach(([nome, v]) => {
-      escrever(nome, esq, 11, 'bold');
-      doc.setFont('helvetica', 'normal').splitTextToSize(v, 140).forEach((l) => { escrever(l, esq + 26, 11); y += 6.5; });
+  doc.setTextColor(0);
+  let y = 95.1;
+  [['Cliente:', o.cliente], ['Telefone:', o.telefone], ['Veículo:', `${o.carro}, ${o.ano}`], ['Placa:', o.placa]]
+    .filter(([, valor]) => valor).forEach(([rotulo, valor]) => {
+      escrever(rotulo, TEXTO, y, 16);
+      const x = TEXTO + doc.getTextWidth(rotulo) + 6;
+      quebrar(valor, 16, PRECO - x).forEach((parte, i) => escrever(parte, x, y + i * 18, 16));
+      y += 29.1 + (quebrar(valor, 16, PRECO - x).length - 1) * 18;
     });
-  y += 8;
+  y -= 13.9;
 
-  escrever('Serviço', esq, 11, 'bold');
-  escrever('Mão de obra', dir, 11, 'bold', { align: 'right' });
-  y += 3;
-  doc.setLineWidth(0.3).line(esq, y, dir, y);
-  y += 7;
-  o.itens.forEach((i) => {
-    const linhas = doc.setFont('helvetica', 'normal').setFontSize(11).splitTextToSize(i.servico, 130);
-    if (y + linhas.length * 5.5 > 275) { doc.addPage(); y = 24; }
-    escrever(reais(i.valor), dir, 11, 'normal', { align: 'right' });
-    linhas.forEach((l) => { escrever(l, esq, 11); y += 5.5; });
-    doc.setDrawColor(200).setLineWidth(0.2).line(esq, y - 1.5, dir, y - 1.5);
-    y += 4.5;
+  // Serviços, peças e total vêm um logo abaixo do outro. O que não cabe passa para a página seguinte.
+  const secoes = [
+    ['Serviços', o.itens.map((i) => [i.servico, i.valor])],
+    ['Peças', o.pecas.map((p) => [p.nome, p.valor])]
+  ].filter(([, linhas]) => linhas.length);
+
+  const garantir = (altura) => { if (y + altura > FIM) { doc.addPage(); y = 36; } };
+  secoes.forEach(([titulo, linhas], s) => {
+    linhas.forEach(([descricao, valor], i) => {
+      const preco = reais(valor);
+      doc.setFont('times', 'normal').setFontSize(14);
+      const partes = quebrar(descricao, 14, PRECO - TEXTO - doc.getTextWidth(preco) - 24);
+      const altura = LINHA + (partes.length - 1) * ENTRELINHA;
+      const ultima = s === secoes.length - 1 && i === linhas.length - 1;
+      // O título fica junto da primeira linha, e o total fica junto da última.
+      garantir((i === 0 ? FAIXA : 0) + altura + (ultima ? TOTAL : 0));
+      if (i === 0) {
+        doc.setFillColor(191).rect(0, y, LARGURA, FAIXA, 'F');
+        escrever(titulo, TEXTO, y + 20.2, 16, 'bold');
+        y += FAIXA;
+      }
+      escrever(preco, PRECO, y + 20, 14, 'normal', { align: 'right' });
+      partes.forEach((parte, n) => escrever(parte, TEXTO, y + 20 + n * ENTRELINHA, 14));
+      y += altura;
+      doc.setDrawColor(127).setLineWidth(0.5).line(26.7, y - 2, 566.8, y - 2);
+    });
+    y += 18;
   });
-  if (y > 250) { doc.addPage(); y = 24; }
-  y += 4;
-  escrever('Total da mão de obra', esq, 13, 'bold');
-  escrever(reais(somar(o.itens.map((i) => i.valor))), dir, 15, 'bold', { align: 'right' });
-  y += 12;
-  doc.setTextColor(70);
-  escrever('Este orçamento inclui somente a mão de obra. As peças são cobradas à parte.', esq, 10);
-  if (Number(oficina.validade) > 0) {
-    y += 6;
-    escrever(`Válido por ${Number(oficina.validade)} dias.`, esq, 10);
-  }
+
+  y += 24;
+  const total = reais(somar([...o.itens, ...o.pecas].map((i) => i.valor)));
+  escrever('Total', TEXTO, y, 24, 'bold');
+  const inicio = TEXTO + doc.getTextWidth('Total') + 10;
+  const fim = PRECO - doc.getTextWidth(total) - 12;
+  escrever(total, PRECO, y, 24, 'bold', { align: 'right' });
+  doc.setDrawColor(0).setLineWidth(0.75).setLineDashPattern([3, 2.25], 0).line(inicio, y + 1, fim, y + 1);
   return doc;
+}
+
+// O nome vem desenhado, porque a fonte do modelo (Agency FB) não existe nos celulares.
+function desenharTitulo(doc, deslocamento) {
+  const passos = [...TITULO_DESENHADO.matchAll(/([MLCZ])([^MLCZ]*)/g)].map(([, tipo, numeros]) => ({
+    op: { M: 'm', L: 'l', C: 'c', Z: 'h' }[tipo],
+    c: numeros ? numeros.split(',').map((n, i) => Number(n) + (i % 2 ? 0 : deslocamento)) : []
+  }));
+  doc.path(passos);
+  doc.fill();
 }
 
 $('#enviar-pdf').addEventListener('click', async () => {
@@ -650,14 +784,43 @@ $('#baixar-pdf').addEventListener('click', () => {
 
 const formFim = $('#form-finalizado');
 
-function listarOrcamentos() {
-  const lista = formFim.orcamento;
-  const atual = lista.value || lista.dataset.guardado || '';
-  lista.replaceChildren(criar('option', { value: '', textContent: 'Escolher orçamento' }),
-    ...base.orcamentos.map((o) => criar('option', { value: o.numero, textContent: `${o.numero} – ${o.cliente}, ${o.carro}` })));
-  lista.value = base.orcamentos.some((o) => o.numero === atual) ? atual : '';
-  $('#campo-orcamento').hidden = !base.orcamentos.length;
+function mostrarOrcamentoUsado() {
+  const numero = formFim.orcamento.value;
+  $('#orcamento-usado').textContent = numero ? `Dados do orçamento ${numero}. Você pode mudar qualquer campo.` : '';
 }
+
+function abrirListaOrcamentos(aberta) {
+  $('#lista-orcamentos').hidden = !aberta;
+  $('#puxar-orcamento').setAttribute('aria-expanded', String(aberta));
+}
+
+function listarOrcamentos() {
+  const opcoes = base.orcamentos.map((o) => {
+    const b = criar('button', { type: 'button', className: 'escolha', textContent: `${o.numero} – ${o.cliente}, ${o.carro}` });
+    b.addEventListener('click', () => usarOrcamento(o));
+    return b;
+  });
+  if (formFim.orcamento.value) {
+    const limpar = criar('button', { type: 'button', className: 'escolha', textContent: 'Não usar orçamento e limpar os campos' });
+    limpar.addEventListener('click', () => { iniciarFinalizado(); mudouFinalizado(); listarOrcamentos(); });
+    opcoes.unshift(limpar);
+  }
+  $('#lista-orcamentos').replaceChildren(...opcoes);
+  $('#puxar-orcamento').hidden = !opcoes.length;
+  if (!opcoes.length) abrirListaOrcamentos(false);
+}
+
+function usarOrcamento(o) {
+  preencher(formFim, { orcamento: o.numero, cliente: o.cliente, telefone: o.telefone, placa: o.placa, carro: o.carro,
+    ano: o.ano, servico: o.servicos, maoDeObra: o.maoDeObra ? mostrarDinheiro(o.maoDeObra) : '',
+    pecas: o.pecas ? mostrarDinheiro(o.pecas) : '' });
+  abrirListaOrcamentos(false);
+  mostrarOrcamentoUsado();
+  mudouFinalizado();
+  listarOrcamentos();
+}
+
+$('#puxar-orcamento').addEventListener('click', () => abrirListaOrcamentos($('#lista-orcamentos').hidden));
 
 function somarFinalizado() {
   $('#total-finalizado').textContent = reais(somar([lerDinheiro(formFim.maoDeObra.value) || 0, lerDinheiro(formFim.pecas.value) || 0]));
@@ -671,25 +834,15 @@ function mudouFinalizado() {
 function iniciarFinalizado(rascunho) {
   formFim.reset();
   formFim.data.value = hoje();
-  formFim.orcamento.dataset.guardado = '';
-  if (rascunho) {
-    preencher(formFim, rascunho);
-    formFim.orcamento.dataset.guardado = rascunho.orcamento;
-  }
+  // Limpar o formulário não limpa um campo escondido.
+  formFim.orcamento.value = '';
+  if (rascunho) preencher(formFim, rascunho);
+  abrirListaOrcamentos(false);
+  mostrarOrcamentoUsado();
   somarFinalizado();
 }
 
 formFim.addEventListener('input', mudouFinalizado);
-formFim.orcamento.addEventListener('change', () => {
-  const o = base.orcamentos.find((x) => x.numero === formFim.orcamento.value);
-  formFim.orcamento.dataset.guardado = '';
-  if (o) {
-    preencher(formFim, { cliente: o.cliente, telefone: o.telefone, placa: o.placa, carro: o.carro, ano: o.ano,
-      servico: o.servicos, maoDeObra: o.maoDeObra === null ? '' : mostrarDinheiro(o.maoDeObra) });
-  }
-  mudouFinalizado();
-});
-
 formFim.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = formFim;
@@ -699,16 +852,16 @@ formFim.addEventListener('submit', async (e) => {
     ['carro', 'Digite o carro com o motor.', preenchido],
     ['ano', 'Digite o ano com 4 números, ou deixe vazio.', (v) => v === '' || anoValido(v) !== null],
     ['servico', 'Digite o serviço feito.', preenchido],
-    ['maoDeObra', 'Digite o valor da mão de obra.', valorPositivo],
+    ['maoDeObra', 'Digite o valor da mão de obra.', (v) => valorPositivo(v) || (!lerDinheiro(v) && valorPositivo(f.pecas.value))],
     ['pecas', 'Confira o valor das peças, ou deixe vazio.', (v) => v === '' || lerDinheiro(v) !== null]
   ]);
   if (!certo) return;
   try {
     await salvar(f, 'finalizado', 'finalizar', {
-      data: f.data.value, cliente: f.cliente.value.trim(), telefone: formatarTelefone(f.telefone.value),
+      data: f.data.value, cliente: f.cliente.value.trim(), telefone: f.telefone.value.trim(),
       placa: f.placa.value.trim().toUpperCase(), carro: f.carro.value.trim(), ano: anoValido(f.ano.value.trim()),
-      servico: f.servico.value.trim(), maoDeObra: lerDinheiro(f.maoDeObra.value), pecas: lerDinheiro(f.pecas.value),
-      orcamento: f.orcamento.value || f.orcamento.dataset.guardado || null
+      servico: f.servico.value.trim(), maoDeObra: lerDinheiro(f.maoDeObra.value) || 0, pecas: lerDinheiro(f.pecas.value),
+      orcamento: f.orcamento.value || null
     });
   } catch (erro) {
     mostrarErro(f, erro.message);
@@ -720,6 +873,96 @@ formFim.addEventListener('submit', async (e) => {
   atualizarBase();
 });
 
+/* ---------- Consultar planilha ---------- */
+
+const LINHAS_POR_VEZ = 100;
+let consulta = [];
+let abaAberta = '';
+let linhasVisiveis = LINHAS_POR_VEZ;
+
+async function carregarConsulta() {
+  if (!consulta.length) $('#consulta-nota').textContent = 'Carregando a planilha…';
+  try {
+    const { abas } = await pedir('consultar');
+    consulta = abas.map((a) => ({
+      nome: a.nome,
+      colunas: a.colunas,
+      // No histórico e nos orçamentos, o mais recente vem primeiro.
+      linhas: (['historico', 'orcamentos'].includes(normalizar(a.nome)) ? a.linhas.slice().reverse() : a.linhas)
+        .map((celulas) => {
+          const texto = normalizar(celulas.join(' '));
+          return { celulas, texto, junto: celulas.map(chaveCarro).join(' ') };
+        })
+    }));
+    if (!consulta.some((a) => a.nome === abaAberta)) abaAberta = consulta.length ? consulta[0].nome : '';
+    mostrarConsulta();
+  } catch (e) {
+    if (e.codigo === 'sessao') return;
+    if (!consulta.length) $('#consulta-nota').textContent = '';
+    if (e.codigo === 'internet') {
+      avisar(consulta.length
+        ? 'Sem conexão com a planilha. Os dados abaixo podem estar desatualizados.'
+        : 'Não foi possível abrir a planilha. Você precisa estar conectado à internet.', true);
+    } else if (e.codigo === 'pedido') {
+      avisar('Falta atualizar o código na Planilha Google para usar a consulta.', true);
+    } else avisar(e.message, true);
+  }
+}
+
+function mostrarConsulta() {
+  const palavras = normalizar($('#form-busca').busca.value).split(' ').filter(Boolean);
+  const achar = (a) => a.linhas.filter((l) => palavras.every((p) => l.texto.includes(p) || l.junto.includes(p)));
+  const abas = consulta.map((a) => ({ ...a, achados: achar(a) }));
+
+  $('#abas').replaceChildren(...abas.map((a) => {
+    const b = criar('button', { type: 'button', textContent: `${a.nome} (${a.achados.length})` });
+    b.setAttribute('aria-pressed', String(a.nome === abaAberta));
+    b.addEventListener('click', () => {
+      abaAberta = a.nome;
+      linhasVisiveis = LINHAS_POR_VEZ;
+      mostrarConsulta();
+      $('#tabela').scrollTo(0, 0);
+      $('#abas [aria-pressed=true]').scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
+    return b;
+  }));
+
+  const aba = abas.find((a) => a.nome === abaAberta);
+  const total = aba ? aba.achados.length : 0;
+  const outras = abas.filter((a) => a !== aba && a.achados.length).map((a) => a.nome);
+  let nota = '';
+  if (aba && !total) {
+    if (!palavras.length) nota = 'Esta aba ainda está vazia.';
+    else if (outras.length) nota = `Nada encontrado nesta aba. Há resultados em: ${outras.join(', ')}.`;
+    else nota = 'Nada encontrado na planilha.';
+  }
+  $('#consulta-nota').textContent = nota;
+  $('#consulta-nota').hidden = !nota;
+  $('#tabela').hidden = !total;
+  $('#mostrar-mais').hidden = total <= linhasVisiveis;
+  if (!total) { $('#tabela').replaceChildren(); return; }
+
+  const numero = (v) => /^(R\$\s?)?[\d.]+(,\d+)?$/.test(v);
+  const linhas = aba.achados.slice(0, linhasVisiveis);
+  const colunaNumerica = aba.colunas.map((_, i) => linhas.some((l) => l.celulas[i]) &&
+    linhas.every((l) => !l.celulas[i] || numero(l.celulas[i])));
+  const celula = (tag, texto, i) => criar(tag, {
+    textContent: texto,
+    className: [colunaNumerica[i] && i > 0 ? 'numero' : '', texto.length <= 16 ? 'curto' : ''].join(' ').trim()
+  });
+  $('#tabela').replaceChildren(criar('table', {},
+    criar('thead', {}, criar('tr', {}, ...aba.colunas.map((c, i) => celula('th', c, i)))),
+    criar('tbody', {}, ...linhas.map((l) => criar('tr', {}, ...l.celulas.map((c, i) => celula('td', c, i)))))));
+}
+
+$('#form-busca').addEventListener('input', () => {
+  linhasVisiveis = LINHAS_POR_VEZ;
+  if (consulta.length) mostrarConsulta();
+  $('#tabela').scrollTo(0, 0);
+});
+$('#form-busca').addEventListener('submit', (e) => { e.preventDefault(); e.target.busca.blur(); });
+$('#mostrar-mais').addEventListener('click', () => { linhasVisiveis += LINHAS_POR_VEZ; mostrarConsulta(); });
+
 /* ---------- Início ---------- */
 
 preencher(formPreco, rascunhos.ler('preco') || {});
@@ -730,9 +973,23 @@ abrir('inicio');
 if (localStorage.getItem('acesso')) atualizarBase();
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && localStorage.getItem('acesso')) atualizarBase();
+  if (document.visibilityState !== 'visible') return;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+  if (!localStorage.getItem('acesso')) return;
+  if (telaAtual === 'consulta') carregarConsulta();
+  else atualizarBase();
 });
 window.addEventListener('online', () => {
   if (localStorage.getItem('acesso')) { avisar(''); atualizarBase(); }
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+if ('serviceWorker' in navigator) {
+  // Quando chega uma versão nova, o app recarrega sozinho, mas só na tela inicial.
+  const jaInstalado = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!jaInstalado) return;
+    versaoNova = true;
+    if (telaAtual === 'inicio') location.reload();
+  });
+  navigator.serviceWorker.register('sw.js');
+}
